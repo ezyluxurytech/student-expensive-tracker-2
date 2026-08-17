@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    // Third-party extension and Web3/MetaMask shield
+    (function() {
+      function isExternalExtensionError(err) {
+        if (!err) return false;
+        var text = '';
+        if (typeof err === 'string') {
+          text = err;
+        } else if (err.message || err.reason) {
+          text = String(err.message || '') + ' ' + String(err.reason || '');
+        } else {
+          try { text = JSON.stringify(err); } catch(e) { text = String(err); }
+        }
+        if (err.stack) text += ' ' + String(err.stack);
+        var lower = text.toLowerCase();
+        return (
+          lower.includes('metamask') ||
+          lower.includes('ethereum') ||
+          lower.includes('web3') ||
+          lower.includes('failed to connect to metamask') ||
+          lower.includes('restoring session') ||
+          lower.includes('error restoring session') ||
+          lower.includes('chrome-extension://') ||
+          lower.includes('moz-extension://') ||
+          lower.includes('safari-extension://') ||
+          lower.includes('inpage.js') ||
+          lower.includes('contentscript') ||
+          lower.includes('wallet')
+        );
+      }
+
+      // Filter console.warn and console.error messages from external extension scripts
+      var origWarn = console.warn;
+      console.warn = function() {
+        var args = Array.prototype.slice.call(arguments);
+        var combined = args.map(function(a) {
+          try {
+            return typeof a === 'object' ? JSON.stringify(a) : String(a);
+          } catch(e) {
+            return String(a);
+          }
+        }).join(' ');
+        if (isExternalExtensionError(combined)) {
+          return;
+        }
+        return origWarn.apply(console, arguments);
+      };
+
+      var origError = console.error;
+      console.error = function() {
+        var args = Array.prototype.slice.call(arguments);
+        var combined = args.map(function(a) {
+          try {
+            return typeof a === 'object' ? JSON.stringify(a) : String(a);
+          } catch(e) {
+            return String(a);
+          }
+        }).join(' ');
+        if (isExternalExtensionError(combined)) {
+          return;
+        }
+        return origError.apply(console, arguments);
+      };
+
+      window.addEventListener('unhandledrejection', function(event) {
+        if (isExternalExtensionError(event.reason) || isExternalExtensionError(event)) {
+          event.preventDefault();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+          return false;
+        }
+      }, true);
+
+      window.addEventListener('error', function(event) {
+        if (isExternalExtensionError(event.error) || isExternalExtensionError(event.message) || isExternalExtensionError(event)) {
+          event.preventDefault();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+          return false;
+        }
+      }, true);
+    })();
+  </script>
+  <title>SET - Student Expense Tracker</title>
+  <meta name="description" content="Modern, responsive expense tracking and budgeting application designed for university students with spending analytics, category breakdowns, and localStorage persistence." />
+  
+  <!-- Font and Stylesheet -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css" />
+  <style>
+    body { font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; }
+  </style>
+</head>
+<body>
+
+  <!-- Backdrop for Mobile Sidebar -->
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <div class="app-container">
+    
+    <!-- ==========================================
+         SIDEBAR NAVIGATION
+         ========================================== -->
+    <aside class="sidebar" id="appSidebar">
+      
+      <!-- Brand Logo -->
+      <div class="sidebar-header">
+        <div class="app-logo-badge" id="appLogoBadge">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="2" y="5" width="20" height="15" rx="3" fill="#2dd4bf" />
+            <path d="M2 8L15 4C16.1046 3.65 17.25 4.3 17.5 5.4L20 16" fill="#7952f5"/>
+            <rect x="13" y="10" width="8" height="6" rx="2" fill="#2dd4bf" stroke="#7952f5" stroke-width="1.5" />
+            <circle cx="16.5" cy="13" r="1" fill="#0f172a" />
+          </svg>
+        </div>
+        <div class="app-title-group">
+          <div class="app-title-main">SET<span>.</span></div>
+          <div class="app-title-sub">Student Expenses</div>
+        </div>
+      </div>
+
+      <!-- Nav Items -->
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="dashboard" id="navDashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+
+        <button class="nav-item" data-view="expenses" id="navExpenses">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
+            <line x1="2" y1="10" x2="22" y2="10"/>
+          </svg>
+          <span>Expenses</span>
+          <span class="nav-badge" id="navExpenseCount">0</span>
+        </button>
+
+        <button class="nav-item" data-view="budget" id="navBudget">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2h0V5z"/>
+            <path d="M2 9v1c0 1.1.9 2 2 2h1"/>
+            <circle cx="16" cy="11" r="1"/>
+          </svg>
+          <span>Budget</span>
+        </button>
+
+        <button class="nav-item" data-view="analytics" id="navAnalytics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"/>
+            <line x1="12" y1="20" x2="12" y2="4"/>
+            <line x1="6" y1="20" x2="6" y2="14"/>
+          </svg>
+          <span>Analytics</span>
+        </button>
+
+        <button class="nav-item" data-view="categories" id="navCategories">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+            <polyline points="2 17 12 22 22 17"/>
+            <polyline points="2 12 12 17 22 12"/>
+          </svg>
+          <span>Categories</span>
+        </button>
+
+        <button class="nav-item" data-view="settings" id="navSettings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <!-- Sidebar Student Info Footer -->
+      <div class="sidebar-footer">
+        <div class="student-quick-card">
+          <div class="student-avatar">VR</div>
+          <div class="student-meta">
+            <div class="student-name student-name-display">Vivian</div>
+            <div class="student-role student-role-display">Undergraduate</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==========================================
+         MAIN WRAPPER & HEADER
+         ========================================== -->
+    <main class="main-wrapper">
+      
+      <!-- Top Sticky Header -->
+      <header class="top-header">
+        <div style="display: flex; align-items: center;">
+          <button class="mobile-menu-btn" id="btnMobileMenu" aria-label="Toggle Navigation Menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="12" x2="21" y2="12"/>
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
+
+          <!-- Search Box -->
+          <div class="header-search-box">
+            <svg class="header-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" class="header-search-input" id="globalSearchInput" placeholder="Search transactions..." />
+            <span class="search-shortcut">/</span>
+          </div>
+        </div>
+
+        <!-- Header Actions -->
+        <div class="header-actions">
+          <!-- Theme Toggle -->
+          <button class="header-btn" id="btnThemeToggle" title="Toggle Light/Dark Theme">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5"/>
+              <line x1="12" y1="1" x2="12" y2="3"/>
+              <line x1="12" y1="21" x2="12" y2="23"/>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+              <line x1="1" y1="12" x2="3" y2="12"/>
+              <line x1="21" y1="12" x2="23" y2="12"/>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+            </svg>
+          </button>
+
+          <!-- Add Expense Primary Action -->
+          <button class="btn-primary btn-trigger-add-expense" id="btnHeaderAddExpense">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            <span>Add Expense</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Content Container -->
+      <div class="content-body">
+
+        <!-- ==========================================
+             VIEW: DASHBOARD
+             ========================================== -->
+        <section class="view-section active" id="view-dashboard">
+          
+          <div class="page-intro">
+            <h1 class="page-greeting greeting-text">Good morning, Vivian!</h1>
+            <p class="page-subtitle">Here is a summary of your spending activity.</p>
+          </div>
+
+          <!-- Top 4 Metric Cards -->
+          <div class="metrics-grid">
+            
+            <!-- 1. Total Expenses -->
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Total Expenses</span>
+                <div class="metric-icon-box icon-purple">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="4" width="20" height="16" rx="2"/>
+                    <line x1="2" y1="10" x2="22" y2="10"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="metric-value" id="metricTotalExpenses">₦0</div>
+              <div class="metric-trend trend-neutral">All recorded expenses</div>
+            </div>
+
+            <!-- 2. This Month -->
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">This Month</span>
+                <div class="metric-icon-box icon-cyan">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/>
+                    <line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="metric-value" id="metricThisMonth">₦0</div>
+              <div class="metric-trend" id="metricMomTrend">0% vs last month</div>
+            </div>
+
+            <!-- 3. Transactions -->
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Transactions</span>
+                <div class="metric-icon-box icon-peach">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                    <line x1="16" y1="13" x2="8" y2="13"/>
+                    <line x1="16" y1="17" x2="8" y2="17"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="metric-value" id="metricTransactions">0</div>
+              <div class="metric-trend trend-neutral">Total entries logged</div>
+            </div>
+
+            <!-- 4. Top Category -->
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Top Category</span>
+                <div class="metric-icon-box icon-yellow" id="metricTopCatIcon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+                    <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="metric-value" id="metricTopCategory">Food</div>
+              <div class="metric-trend trend-neutral" id="metricTopCatAmount">₦0 spent</div>
+            </div>
+
+          </div>
+
+          <!-- Middle Split: Monthly Budget & Spending Overview Donut -->
+          <div class="dashboard-main-grid">
+            
+            <div style="display:flex;flex-direction:column;gap:24px;">
+              
+              <!-- Monthly Budget Widget Card -->
+              <div class="budget-card">
+                <div>
+                  <div class="budget-card-header">
+                    <h2 class="card-title">Monthly Budget</h2>
+                    <span class="budget-percent-badge" id="dashBudgetPercent">0% Used</span>
+                  </div>
+
+                  <div class="budget-numbers">
+                    <div class="budget-spent-large" id="dashBudgetSpent">₦0</div>
+                    <div class="budget-total-small" id="dashBudgetLimit">of ₦100,000</div>
+                  </div>
+
+                  <div class="budget-progress-track">
+                    <div class="budget-progress-fill" id="dashBudgetProgressBar" style="width: 0%;"></div>
+                  </div>
+                </div>
+
+                <div class="budget-status-row">
+                  <span id="dashBudgetRemaining">Remaining to spend: <strong>₦100,000</strong></span>
+                  <button class="view-all-link btn-trigger-set-budget" style="background:none;border:none;cursor:pointer;">EDIT BUDGET</button>
+                </div>
+              </div>
+
+              <!-- Recent Expenses Card -->
+              <div class="recent-expenses-card">
+                <div class="card-header-flex">
+                  <h2 class="card-title">Recent Expenses</h2>
+                  <a href="#expenses" class="view-all-link" id="linkViewAllExpenses">VIEW ALL</a>
+                </div>
+                <div class="expense-list" id="recentExpensesList">
+                  <!-- Rendered dynamically by script.js -->
+                </div>
+              </div>
+
+            </div>
+
+            <!-- Right Column: Spending Overview Donut Chart -->
+            <div class="chart-card">
+              <h2 class="card-title" style="margin-bottom: 8px;">Spending Overview</h2>
+              <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 12px;">Category breakdown for current month</p>
+              
+              <div class="donut-chart-container">
+                <div id="donutChartContainer" style="width:100%;height:100%;"></div>
+                <div class="donut-center-text">
+                  <div class="donut-center-amount" id="donutCenterAmount">₦0</div>
+                  <div class="donut-center-label">TOTAL</div>
+                </div>
+              </div>
+
+              <div class="category-legend-list" id="donutLegendContainer">
+                <!-- Rendered dynamically -->
+              </div>
+            </div>
+
+          </div>
+
+        </section>
+
+        <!-- ==========================================
+             VIEW: ALL EXPENSES
+             ========================================== -->
+        <section class="view-section" id="view-expenses">
+          
+          <div class="page-intro" style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px;">
+            <div>
+              <h1 class="page-greeting">All Expenses</h1>
+              <p class="page-subtitle">Track and manage every student expense record</p>
+            </div>
+            <button class="btn-primary btn-trigger-add-expense">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>Add Expense</span>
+            </button>
+          </div>
+
+          <!-- Toolbar: Search, Filters & Sorting -->
+          <div class="toolbar-card">
+            <div class="filter-group">
+              
+              <div class="filter-search-box">
+                <svg class="header-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"/>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input type="text" class="header-search-input" id="filterSearch" placeholder="Search by title, notes..." />
+              </div>
+
+              <!-- Category Filter -->
+              <select class="custom-select" id="filterCategory">
+                <option value="all">All Categories</option>
+                <option value="Food">Food</option>
+                <option value="Transportation">Transportation</option>
+                <option value="Data/Internet">Data/Internet</option>
+                <option value="Education">Education</option>
+                <option value="Accommodation">Accommodation</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Shopping">Shopping</option>
+                <option value="Other">Other</option>
+              </select>
+
+              <!-- Month Filter -->
+              <select class="custom-select" id="filterMonth">
+                <option value="all">All Months</option>
+              </select>
+
+              <!-- Sort Filter -->
+              <select class="custom-select" id="filterSort">
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="highest">Highest Amount</option>
+                <option value="lowest">Lowest Amount</option>
+              </select>
+
+            </div>
+          </div>
+
+          <!-- Expenses Table -->
+          <div class="table-card" id="expensesTableWrapper">
+            <table class="expenses-table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Category</th>
+                  <th>Amount</th>
+                  <th>Date</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="expensesTableBody">
+                <!-- Rendered dynamically -->
+              </tbody>
+            </table>
+
+            <!-- Pagination Bar -->
+            <div class="table-pagination">
+              <span id="paginationInfo">Showing 1-10 of 42</span>
+              <div class="pagination-buttons">
+                <button class="page-btn" id="btnPrevPage" title="Previous Page">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <button class="page-btn" id="btnNextPage" title="Next Page">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Empty State Container when no matches -->
+          <div class="table-card empty-state" id="tableEmptyState" style="display:none;">
+            <div class="empty-state-icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <div class="empty-state-title">No expenses found</div>
+            <p class="empty-state-desc">Try changing your search query or adjusting your filters.</p>
+            <button class="btn-primary btn-trigger-add-expense">Add New Expense</button>
+          </div>
+
+        </section>
+
+        <!-- ==========================================
+             VIEW: BUDGET
+             ========================================== -->
+        <section class="view-section" id="view-budget">
+          
+          <div class="page-intro" style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px;">
+            <div>
+              <h1 class="page-greeting">Monthly Budget</h1>
+              <p class="page-subtitle">Plan and monitor your student spending targets</p>
+            </div>
+            <button class="btn-primary btn-trigger-set-budget">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9"/>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+              </svg>
+              <span>Set Budget</span>
+            </button>
+          </div>
+
+          <!-- Top 3 Budget Summary Cards -->
+          <div class="budget-grid-top">
+            
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Total Budget</span>
+                <div class="metric-icon-box icon-purple">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                </div>
+              </div>
+              <div class="metric-value" id="budgetViewTotal">₦100,000</div>
+              <div class="metric-trend trend-neutral">Monthly allowance</div>
+            </div>
+
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Spent This Month</span>
+                <div class="metric-icon-box icon-peach">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
+                </div>
+              </div>
+              <div class="metric-value" id="budgetViewSpent">₦0</div>
+              <div class="metric-trend trend-down">Current expenditure</div>
+            </div>
+
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Remaining</span>
+                <div class="metric-icon-box icon-cyan">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2h0V5z"/></svg>
+                </div>
+              </div>
+              <div class="metric-value" id="budgetViewRemaining">₦100,000</div>
+              <div class="metric-trend trend-up" id="budgetViewRemainSub">100% of budget available</div>
+            </div>
+
+          </div>
+
+          <!-- Budget Overview Circular Gauge & Category Breakdown Grid -->
+          <div class="budget-main-split">
+            
+            <!-- Circular Gauge Card -->
+            <div class="budget-circular-card">
+              <h2 class="card-title">Budget Overview</h2>
+              
+              <div class="circular-gauge-wrapper">
+                <svg class="gauge-svg" viewBox="0 0 100 100">
+                  <circle cx="50" cy="50" r="42" fill="transparent" stroke="var(--bg-card-secondary)" stroke-width="10" />
+                  <circle id="budgetGaugeCircle" cx="50" cy="50" r="42" fill="transparent" stroke="var(--primary)" stroke-width="10" stroke-linecap="round" style="transition: stroke-dashoffset 0.8s ease;" />
+                </svg>
+                <div class="gauge-center-val">
+                  <div class="gauge-percent" id="budgetGaugePercent">0%</div>
+                  <div class="gauge-label">USED</div>
+                </div>
+              </div>
+
+              <p style="font-size: 0.85rem; color: var(--text-secondary); max-width: 260px;">
+                Keep your daily spending under control to maintain positive semester savings.
+              </p>
+            </div>
+
+            <!-- Category Budgets Grid -->
+            <div>
+              <h2 class="card-title" style="margin-bottom: 16px;">Category Target Breakdown</h2>
+              <div class="category-budget-cards-grid" id="categoryBudgetGrid">
+                <!-- Rendered dynamically -->
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Dynamic Budget Insights Card -->
+          <div class="budget-insight-card">
+            <div class="insight-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v1"/>
+                <path d="M12 21v1"/>
+                <path d="M4.22 4.22l.71.71"/>
+                <path d="M18.36 18.36l.71.71"/>
+                <path d="M1 12h1"/>
+                <path d="M21 12h1"/>
+                <path d="M4.22 19.78l.71-.71"/>
+                <path d="M18.36 5.64l.71-.71"/>
+                <circle cx="12" cy="12" r="6"/>
+              </svg>
+            </div>
+            <div class="insight-content">
+              <div class="insight-title">Student Budget Insight</div>
+              <div class="insight-desc" id="budgetInsightMessage">
+                You are doing great! Keep up the good spending habits to reach your savings goals this month.
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+        <!-- ==========================================
+             VIEW: ANALYTICS
+             ========================================== -->
+        <section class="view-section" id="view-analytics">
+          
+          <div class="page-intro">
+            <h1 class="page-greeting">Spending Analytics</h1>
+            <p class="page-subtitle">Understand where your money goes across semester cycles</p>
+          </div>
+
+          <!-- Analytics Hero Banner -->
+          <div class="analytics-hero-card">
+            <div>
+              <div class="analytics-hero-title">Total Spent This Month</div>
+              <div class="analytics-hero-amount" id="analyticsHeroAmount">₦0</div>
+              <div class="analytics-hero-pill" id="analyticsHeroTransactions">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
+                <span>32 Transactions</span>
+              </div>
+            </div>
+            <div style="opacity:0.85;">
+              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10"/>
+                <line x1="12" y1="20" x2="12" y2="4"/>
+                <line x1="6" y1="20" x2="6" y2="14"/>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 2 Key Metrics: Avg Daily & Highest Expense -->
+          <div class="metrics-grid" style="grid-template-columns: 1fr 1fr; margin-bottom: 24px;">
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Average Daily Spend</span>
+                <div class="metric-icon-box icon-cyan">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </div>
+              </div>
+              <div class="metric-value" id="analyticsAvgDaily">₦0</div>
+              <div class="metric-trend trend-neutral">Daily average this month</div>
+            </div>
+
+            <div class="metric-card">
+              <div class="metric-header">
+                <span class="metric-label">Highest Single Expense</span>
+                <div class="metric-icon-box icon-peach">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                </div>
+              </div>
+              <div class="metric-value" id="analyticsHighestExpense">₦0</div>
+              <div class="metric-trend trend-neutral" id="analyticsHighestTitle">None</div>
+            </div>
+          </div>
+
+          <!-- Spending Trend Bar Chart -->
+          <div class="bar-chart-container">
+            <div class="chart-header-row">
+              <h2 class="card-title">Spending Trend (Current Month Distribution)</h2>
+              <div class="chart-legend-row">
+                <span style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:var(--primary);"></span> Expense Volume</span>
+              </div>
+            </div>
+
+            <div class="bar-canvas-wrapper" id="analyticsBarWrapper">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+        </section>
+
+        <!-- ==========================================
+             VIEW: CATEGORIES
+             ========================================== -->
+        <section class="view-section" id="view-categories">
+          
+          <div class="page-intro">
+            <h1 class="page-greeting">Spending Categories</h1>
+            <p class="page-subtitle">Detailed breakdown across student expenditure categories</p>
+          </div>
+
+          <div class="categories-summary-grid" id="categoriesCardsGrid">
+            <!-- Rendered dynamically by script.js -->
+          </div>
+
+        </section>
+
+        <!-- ==========================================
+             VIEW: SETTINGS
+             ========================================== -->
+        <section class="view-section" id="view-settings">
+          
+          <div class="page-intro">
+            <h1 class="page-greeting">Settings & Preferences</h1>
+            <p class="page-subtitle">Customize student profile, currency, theme, and data management</p>
+          </div>
+
+          <div class="settings-grid">
+            
+            <!-- Student Profile Form -->
+            <div class="settings-card">
+              <h2 class="settings-card-title">Student Profile</h2>
+              <p class="settings-card-subtitle">Set your name and campus credentials</p>
+
+              <form id="formStudentProfile">
+                <div class="form-group">
+                  <label class="form-label" for="inputStudentName">Student First Name</label>
+                  <input type="text" class="form-input" id="inputStudentName" value="Vivian" required />
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="inputStudentRole">Department & Level</label>
+                  <input type="text" class="form-input" id="inputStudentRole" value="Undergraduate • Computer Science" required />
+                </div>
+
+                <button type="submit" class="btn-primary" style="margin-top: 10px;">Save Profile</button>
+              </form>
+            </div>
+
+            <!-- Appearance & Theme -->
+            <div class="settings-card">
+              <h2 class="settings-card-title">Appearance & Theme</h2>
+              <p class="settings-card-subtitle">Select your preferred visual interface</p>
+
+              <div class="theme-options-grid">
+                <div class="theme-card-option active" data-theme-val="dark">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  <div>
+                    <div style="font-weight:700;">Dark Theme</div>
+                    <div style="font-size:0.75rem;color:var(--text-muted);">Default dark navy</div>
+                  </div>
+                </div>
+
+                <div class="theme-card-option" data-theme-val="light">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                  <div>
+                    <div style="font-weight:700;">Light Theme</div>
+                    <div style="font-size:0.75rem;color:var(--text-muted);">Clean daylight mode</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Data Backup & Export -->
+            <div class="settings-card">
+              <h2 class="settings-card-title">Data Backup & Export</h2>
+              <p class="settings-card-subtitle">Export or restore your recorded expenses offline</p>
+
+              <div style="display:flex;flex-wrap:wrap;gap:12px;">
+                <button class="btn-secondary" id="btnExportCSV">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span>Export CSV</span>
+                </button>
+
+                <button class="btn-secondary" id="btnExportJSON">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                  <span>Backup JSON</span>
+                </button>
+
+                <button class="btn-secondary" id="btnTriggerImportJSON">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Restore Backup</span>
+                </button>
+                <input type="file" id="inputImportJSON" accept=".json" style="display:none;" />
+              </div>
+            </div>
+
+            <!-- Danger Zone: Reset & Clear -->
+            <div class="settings-card danger-zone">
+              <h2 class="settings-card-title" style="color:var(--danger);">Data Management</h2>
+              <p class="settings-card-subtitle">Manage or wipe your browser localStorage cache</p>
+
+              <div style="display:flex;flex-wrap:wrap;gap:12px;">
+                <button class="btn-secondary" id="btnTriggerResetData">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v6h6"/><path d="M21 12A9 9 0 0 0 6 5.3L3 8"/><path d="M21 22v-6h-6"/><path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/></svg>
+                  <span>Load Sample Data</span>
+                </button>
+
+                <button class="btn-danger" id="btnTriggerClearData">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  <span>Clear All Expenses</span>
+                </button>
+              </div>
+            </div>
+
+          </div>
+
+        </section>
+
+      </div>
+    </main>
+
+  </div>
+
+  <!-- ==========================================
+       MODAL: ADD EXPENSE
+       ========================================== -->
+  <div class="modal-overlay" id="modalAddExpense">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 class="modal-title">Add Expense</h2>
+        <button class="modal-close-btn" id="btnCloseAddExpenseModal" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form id="formAddExpense">
+        <div class="modal-body">
+          
+          <div class="form-group">
+            <label class="form-label" for="inputExpenseTitle">Expense Title *</label>
+            <input type="text" class="form-input" id="inputExpenseTitle" placeholder="e.g. Lunch at cafeteria" required />
+            
+            <!-- Quick Suggestions -->
+            <div class="quick-suggest-pills">
+              <span class="suggest-pill" data-title="Cafeteria Lunch" data-cat="Food" data-amt="2500">+ Lunch</span>
+              <span class="suggest-pill" data-title="Bolt ride to campus" data-cat="Transportation" data-amt="1200">+ Bolt Ride</span>
+              <span class="suggest-pill" data-title="MTN Data 15GB" data-cat="Data/Internet" data-amt="2000">+ Data Bundle</span>
+              <span class="suggest-pill" data-title="Textbooks & Handouts" data-cat="Education" data-amt="5000">+ Textbooks</span>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+            <div class="form-group">
+              <label class="form-label" for="inputExpenseAmount">Amount (₦) *</label>
+              <input type="number" step="any" min="1" class="form-input" id="inputExpenseAmount" placeholder="2500" required />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="inputExpenseCategory">Category *</label>
+              <select class="custom-select" id="inputExpenseCategory" style="width:100%;">
+                <option value="Food">Food</option>
+                <option value="Transportation">Transportation</option>
+                <option value="Data/Internet">Data/Internet</option>
+                <option value="Education">Education</option>
+                <option value="Accommodation">Accommodation</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Shopping">Shopping</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="inputExpenseDate">Date *</label>
+            <input type="date" class="form-input" id="inputExpenseDate" required />
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="inputExpenseDesc">Description / Notes (Optional)</label>
+            <textarea class="form-input" id="inputExpenseDesc" rows="2" style="height:auto;padding-top:10px;" placeholder="Additional details or context..."></textarea>
+          </div>
+
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnCancelAddExpense">Cancel</button>
+          <button type="submit" class="btn-primary">Add Expense</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL: SET / EDIT BUDGET
+       ========================================== -->
+  <div class="modal-overlay" id="modalSetBudget">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 class="modal-title">Set Monthly Budget</h2>
+        <button class="modal-close-btn" id="btnCloseBudgetModal" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form id="formSetBudget">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label" for="inputMonthlyBudget">Monthly Spending Budget (₦) *</label>
+            <input type="number" step="any" min="100" class="form-input" id="inputMonthlyBudget" placeholder="100000" required />
+            <p style="font-size:0.8rem;color:var(--text-muted);margin-top:6px;">
+              Setting an accurate monthly target helps the system generate smart warnings and remaining funds calculations.
+            </p>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnCancelBudget">Cancel</button>
+          <button type="submit" class="btn-primary">Save Budget</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL: CONFIRM DELETE
+       ========================================== -->
+  <div class="modal-overlay" id="modalConfirmDelete">
+    <div class="modal-box" style="max-width: 420px;">
+      <div class="modal-header">
+        <h2 class="modal-title">Delete Expense?</h2>
+        <button class="modal-close-btn" id="btnCloseDeleteModal" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p style="color:var(--text-secondary);font-size:0.92rem;">
+          Are you sure you want to permanently delete this expense record? This action cannot be undone.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="btnCancelDelete">Cancel</button>
+        <button type="button" class="btn-danger" id="btnConfirmDelete">Delete Record</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL: CONFIRM RESET
+       ========================================== -->
+  <div class="modal-overlay" id="modalConfirmReset">
+    <div class="modal-box" style="max-width: 420px;">
+      <div class="modal-header">
+        <h2 class="modal-title">Reset to Sample Data?</h2>
+        <button class="modal-close-btn" id="btnCloseResetModal" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p style="color:var(--text-secondary);font-size:0.92rem;">
+          This will restore the pre-loaded university student expenses and reset your monthly budget to ₦100,000.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="btnCancelReset">Cancel</button>
+        <button type="button" class="btn-primary" id="btnConfirmReset">Restore Sample Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL: CONFIRM CLEAR ALL
+       ========================================== -->
+  <div class="modal-overlay" id="modalConfirmClear">
+    <div class="modal-box" style="max-width: 420px;">
+      <div class="modal-header">
+        <h2 class="modal-title">Clear All Expenses?</h2>
+        <button class="modal-close-btn" id="btnCloseClearModal" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p style="color:var(--text-secondary);font-size:0.92rem;">
+          This will permanently delete all recorded expenses from your browser localStorage. Are you sure?
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="btnCancelClear">Cancel</button>
+        <button type="button" class="btn-danger" id="btnConfirmClear">Clear Everything</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Stack Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Main JavaScript File -->
+  <script src="./script.js"></script>
+</body>
+</html>
